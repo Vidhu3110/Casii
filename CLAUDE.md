@@ -8,10 +8,10 @@ All-Day Recorder: an iPhone app that listens all day, transcribes romanized Hing
 
 ## Build
 
-There is a single app target, `MyApp`, in `Untitled Project.xcodeproj`. It targets iOS 27 and bundle id `com.vidhu.alldayrecorder`. There is no test target and no linter.
+There is a single app target, `MyApp`, in `AllDayRecorder.xcodeproj`. It targets iOS 27 and bundle id `com.vidhu.alldayrecorder`. There is no test target and no linter.
 
 ```sh
-xcodebuild -project "Untitled Project.xcodeproj" -scheme MyApp \
+xcodebuild -project "AllDayRecorder.xcodeproj" -scheme MyApp \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
