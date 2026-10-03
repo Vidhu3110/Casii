@@ -393,11 +393,17 @@ nonisolated final class Vault: @unchecked Sendable {
     private func loadBackgroundKey() throws -> SymmetricKey {
         try lock.withLock {
             if let backgroundKey { return backgroundKey }
-            if let stored = Self.read(account: Self.backgroundKeyAccount) {
+            var status: OSStatus = errSecSuccess
+            if let stored = Self.read(account: Self.backgroundKeyAccount, context: nil, status: &status) {
                 let key = SymmetricKey(data: stored)
                 backgroundKey = key
                 return key
             }
+            // Only a key that doesn't exist yet may be created. Any other
+            // failure (e.g. errSecInteractionNotAllowed before the first
+            // unlock) is temporary, and writing a new key would delete the
+            // old one and orphan every voice profile sealed with it.
+            guard status == errSecItemNotFound else { throw VaultError.keyUnavailable }
             let key = SymmetricKey(size: .bits256)
             guard Self.write(key.withUnsafeBytes { Data($0) }, account: Self.backgroundKeyAccount, accessControl: nil) else {
                 throw VaultError.keyUnavailable

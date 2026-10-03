@@ -52,6 +52,22 @@ struct DiagnosticsView: View {
                 Text("Switches the model for new chunks, for A/B comparison. Prime downloads in the background on Wi-Fi; until it's ready the bundled Swift model is used, and each chunk below shows which model it got.")
             }
 
+            Section {
+                LabeledContent("Voice model", value: snapshot.voices.embedderProblem.map { "Failed: \($0)" } ?? "Loaded")
+                LabeledContent("Enrolled voices", value: snapshot.voices.enrolledSummary)
+                LabeledContent("Lines today", value: "\(snapshot.voices.lines)")
+                ForEach(snapshot.voices.perVoice) { voice in
+                    LabeledContent(voice.name, value: voice.detail)
+                }
+                if snapshot.voices.lines > 0 {
+                    LabeledContent("Unknown", value: snapshot.voices.unknownDetail)
+                }
+            } header: {
+                Text("Voices")
+            } footer: {
+                Text("A line is labelled when its voice scores \(STTConfig.current.speakerSimilarityThreshold.formatted(.number.precision(.fractionLength(2)))) or more against a saved voice. \"Near misses\" are Unknown lines that came within 0.15 of that: many of them mean the saved voice doesn't match how you sound on this phone during the day, so re-record it. Unknown lines from people who aren't saved are expected.")
+            }
+
             Section("Chunks") {
                 ForEach(AudioChunk.Status.allCases, id: \.self) { status in
                     LabeledContent(status.rawValue.capitalized, value: "\(snapshot.counts[status] ?? 0)")
@@ -196,6 +212,54 @@ struct DiagnosticsSnapshot {
     var models: [ModelMetrics] = []
     var capture: [(String, String)] = []
     var modelReadiness: [(String, String)] = []
+    var voices = VoiceStats()
+
+    /// Today's speaker attribution in numbers.
+    struct VoiceStats {
+        struct PerVoice: Identifiable {
+            let id: UUID
+            let name: String
+            let detail: String
+        }
+
+        var embedderProblem: String?
+        var enrolledSummary = "—"
+        var lines = 0
+        var perVoice: [PerVoice] = []
+        var unknownDetail = "—"
+
+        @MainActor
+        static func load(from engine: AppEngine) -> VoiceStats {
+            var stats = VoiceStats()
+            let health = engine.speakerRegistry.health()
+            stats.embedderProblem = health.embedderProblem
+            stats.enrolledSummary = health.unreadable.isEmpty
+                ? "\(health.profileCount)"
+                : "\(health.profileCount), can't read: \(health.unreadable.joined(separator: ", "))"
+
+            let config = STTConfig.current
+            let segments = (try? engine.database.fetchSpeakerSegments(on: .now)) ?? []
+            stats.lines = segments.count
+            let profiles = engine.speakerProfiles()
+            stats.perVoice = profiles.compactMap { profile in
+                let labelled = segments.filter { $0.profileID == profile.id }
+                guard !labelled.isEmpty else { return nil }
+                // Only lines whose own best match was this voice have a
+                // meaningful score; the rest were labelled by smoothing.
+                let scores = labelled.compactMap { $0.bestProfileID == profile.id ? $0.bestSimilarity : nil }
+                let mean = scores.isEmpty ? nil : scores.reduce(0, +) / Float(scores.count)
+                let percent = Int((Double(labelled.count) / Double(segments.count) * 100).rounded())
+                var detail = "\(labelled.count) (\(percent)%)"
+                if let mean { detail += String(format: " · avg %.2f", mean) }
+                return PerVoice(id: profile.id, name: profile.displayName, detail: detail)
+            }
+            let unknown = segments.filter { $0.profileID == nil }
+            let nearMisses = unknown.filter { ($0.bestSimilarity ?? -1) >= config.speakerSimilarityThreshold - 0.15 }
+            let percent = segments.isEmpty ? 0 : Int((Double(unknown.count) / Double(segments.count) * 100).rounded())
+            stats.unknownDetail = "\(unknown.count) (\(percent)%) · \(nearMisses.count) near misses"
+            return stats
+        }
+    }
 
     @MainActor
     static func load(from engine: AppEngine) async -> DiagnosticsSnapshot {
@@ -210,6 +274,7 @@ struct DiagnosticsSnapshot {
         snapshot.counts = (try? database.chunkStatusCounts()) ?? [:]
         snapshot.models = ModelMetricsStore.all()
         snapshot.capture = CaptureDiagnostics.current()
+        snapshot.voices = VoiceStats.load(from: engine)
         let errors = (try? database.fetchChunkErrors()) ?? [:]
         let stt = (try? database.fetchChunkDiagnostics()) ?? [:]
         #if canImport(WhisperKit)

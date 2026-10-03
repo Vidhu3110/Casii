@@ -20,6 +20,7 @@ actor LivePipeline {
     private let scheduler: CommitmentScheduler
     private let powerGuard: PowerGuard
     private let transcriber: Transcriber
+    private let registry: SpeakerRegistry
     private let speakers: SpeakerTranscriptBuilder
 
     private var isDraining = false
@@ -46,6 +47,7 @@ actor LivePipeline {
         self.scheduler = scheduler
         self.powerGuard = powerGuard
         self.transcriber = transcriber
+        self.registry = registry
         self.speakers = SpeakerTranscriptBuilder(database: database, registry: registry)
     }
 
@@ -206,7 +208,7 @@ actor LivePipeline {
     /// Rewrites the note for the conversation that's still going, so the
     /// Today screen fills in while you talk.
     private func refreshLiveNote() async {
-        guard !isLLMBlocked,
+        guard !isLLMBlocked, powerGuard.allowsOptionalWork,
               let open = try? database.latestConversation(), open.isOpen,
               Date.now.timeIntervalSince(open.endedAt) <= Self.conversationGap,
               let transcripts = try? database.fetchTranscripts(conversationId: open.id),
@@ -247,6 +249,11 @@ actor LivePipeline {
 
         for conversation in conversations {
             guard powerGuard.allowsLiveProcessing, !isLLMBlocked else { return }
+            // Settle who said what before the summary is written. Only
+            // Unknown lines change, so running it again on a retry is harmless.
+            if registry.reattribute(conversation: conversation.id) > 0 {
+                onChange?()
+            }
             guard let transcripts = try? database.fetchTranscripts(conversationId: conversation.id),
                   !transcripts.isEmpty else {
                 try? database.recordConversationSummaryFailure(id: conversation.id)

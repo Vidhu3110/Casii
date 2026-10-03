@@ -46,7 +46,9 @@ nonisolated struct NightlyJob: Sendable {
         let speakers = SpeakerTranscriptBuilder(database: database, registry: registry)
 
         for chunk in chunks where chunk.status == .extracted && !chunk.isAudioSealed && !chunk.filePath.isEmpty {
-            guard !Task.isCancelled else { return }
+            // Re-running the large model on a charging phone is the hottest
+            // thing the app does; the rest waits for the next night.
+            guard !Task.isCancelled, !PowerGuard.isHot else { break }
             guard let transcript = try? database.fetchTranscript(chunkId: chunk.id),
                   transcript.model != .large,
                   FileManager.default.fileExists(atPath: chunk.filePath),
@@ -68,6 +70,7 @@ nonisolated struct NightlyJob: Sendable {
         }
 
         for id in touchedConversations {
+            registry.reattribute(conversation: id)
             guard let transcripts = try? database.fetchTranscripts(conversationId: id),
                   let note = try? await summarizer.summarizeConversation(transcripts.map { transcript in
                       var named = transcript

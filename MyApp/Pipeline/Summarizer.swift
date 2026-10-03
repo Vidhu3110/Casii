@@ -41,18 +41,20 @@ nonisolated struct ConversationNoteOutput {
 
 @Generable
 nonisolated struct CommitmentExtractionOutput {
-    @Guide(description: "Things the speaker personally promised to do. Empty if none.")
+    @Guide(description: "One entry per separate thing the owner will do or attend. Empty if none.")
     var commitments: [ExtractedCommitment]
 }
 
+/// The model copies the day and time out as spoken; `DueDateResolver`
+/// does the date arithmetic, which a small model gets wrong.
 @Generable
 nonisolated struct ExtractedCommitment {
-    @Guide(description: "The commitment as a short imperative in English, e.g. \"Send the doc to Priya\"")
+    @Guide(description: "The reminder in English, 2 to 8 words, keeping what, who and where, e.g. \"Go to sleep\", \"Attend the meeting\", \"Send the report to Priya\", \"Call the doctor\". Not a single bare word. Leave the day and time out of it.")
     var text: String
 
-    @Guide(description: "Due date as YYYY-MM-DD if a day was mentioned (\"Friday\", \"kal\", \"tomorrow\"), resolved against today's date. Omit if none.")
-    var dueDate: String?
+    @Guide(description: "The day as said, in English: \"today\", \"tonight\", \"tomorrow\", \"day after tomorrow\", a weekday like \"friday\", or \"next week\". \"aaj\" is today, \"kal\" about the future is tomorrow, \"parso\" is day after tomorrow. Omit if no day was said.")
+    var day: String?
 
-    @Guide(description: "Due time as HH:mm in 24-hour time if a time of day was mentioned (\"by 5\", \"shaam tak\" means 18:00). Omit if none.")
-    var dueTime: String?
+    @Guide(description: "The clock time as said, e.g. \"11\", \"11:30\", \"5 pm\", \"9 am\", \"noon\". \"6 baje\" is \"6\", \"shaam 6 baje\" is \"6 pm\", \"raat 11 baje\" is \"11 pm\", \"subah 9 baje\" is \"9 am\". Omit if no time was said.")
+    var time: String?
 }

@@ -20,8 +20,18 @@ nonisolated struct CommitmentDetector {
         #"\b\w+ (dunga|dungi|denge|lunga|lungi|lenge)\b"#,
         #"\b(karunga|karungi|karenge|bhejunga|bhejungi|bataunga|bataungi|dekhunga|dekhungi|milunga|milungi|aunga|aungi|launga|laungi)\b"#,
         #"\bkal tak\b"#, #"\baj tak\b"#, #"\baj rat\b"#, #"\bparso\b"#, #"\bsham tak\b"#,
-        #"\bsubah tak\b"#, #"\byad dila\w*\b"#, #"\bpaka\b"#, #"\bpromise\b"#
+        #"\bsubah tak\b"#, #"\byad dila\w*\b"#, #"\bpaka\b"#, #"\bpromise\b"#,
+        // A clock time: "at 12", "by 11:30", "12 baje".
+        #"\b(at|by|before|around) \d{1,2}([: ]\d\d)?( ?(am|pm))?\b"#, #"\b\d{1,2} ?(am|pm|baje)\b"#,
+        // An event or a "need to" together with a day or time anywhere in
+        // the sentence: "I have a meeting tomorrow", "kal doctor ke pas jana hai".
+        "^(?=.*\\b(" + events + ")\\b)(?=.*\\b(" + timeCues + ")\\b)",
+        "^(?=.*\\b\\w+na (hai|he|h|padega|hoga)\\b)(?=.*\\b(" + timeCues + ")\\b)"
     ]
+
+    /// Normalized (repeated letters collapsed): "meeting" is "meting".
+    private static let events = "meting|apointment|interview|cal|flight|train|bus|exam|test|clas|deadline|diner|lunch|breakfast|party|doctor|dentist|hospital|weding|birthday|gym|ofice|colege|school|slep|sona|uthna|submit|pay|bil|payment|recharge"
+    private static let timeCues = "today|tonight|tomorow|kal|aj|parso|subah|sham|rat|dopahar|morning|evening|night|afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next wek|wekend|baje|am|pm|\\d{1,2}(:\\d\\d)?"
 
     private static let expressions: [NSRegularExpression] = patterns.compactMap {
         try? NSRegularExpression(pattern: $0)

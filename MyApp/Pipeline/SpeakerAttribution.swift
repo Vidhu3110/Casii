@@ -22,6 +22,18 @@ nonisolated struct SpokenSegment: Sendable {
     var duration: Double { end - start }
 }
 
+/// A stored segment of an ended conversation, for the second pass.
+nonisolated struct ConversationSegment: Sendable {
+    let id: UUID
+    let startedAt: Date
+    let duration: Double
+    let profileID: UUID?
+    let bestProfileID: UUID?
+    let bestSimilarity: Float?
+    /// nil once the day is sealed.
+    let embedding: [Float]?
+}
+
 /// The registry's view of an enrolled voice: just what matching needs.
 nonisolated struct VoiceProfile: Sendable {
     let id: UUID
@@ -86,16 +98,18 @@ nonisolated struct SpeakerAttributor {
         let matches = segments.map { bestMatch($0.embedding) }
         let candidates = matches.map(candidate)
 
+        // A segment without an embedding (too short, or the embedder
+        // failed) says nothing about the voice, so it never switches.
+        let carriesVoice = segments.map { $0.duration >= config.minSegmentDurationForSpeakerChange && $0.embedding != nil }
+
         for (index, segment) in segments.enumerated() {
-            let isLong = segment.duration >= config.minSegmentDurationForSpeakerChange
+            let isLong = carriesVoice[index]
             var identity: SpeakerIdentity
 
             if state.active == nil {
                 // Nobody active yet: take the first long segment's speaker,
                 // looking ahead past short ones.
-                let firstLong = segments.indices.dropFirst(index).first {
-                    segments[$0].duration >= config.minSegmentDurationForSpeakerChange
-                } ?? index
+                let firstLong = segments.indices.dropFirst(index).first { carriesVoice[$0] } ?? index
                 state.active = candidates[firstLong]
                 identity = candidates[firstLong]
             } else if !isLong {
@@ -142,6 +156,63 @@ nonisolated struct SpeakerAttributor {
             ))
         }
         return (attributions, relabelEarlier)
+    }
+
+    /// Second pass over an ended conversation, with hindsight. Only
+    /// Unknown lines change, and only to a voice:
+    /// 1. a long line whose own best match clears the threshold. Live
+    ///    smoothing holds a lone match back until a second one agrees, and
+    ///    a one-sentence reply never gets that second one.
+    /// 2. a long line that sounds like this voice's confidently matched
+    ///    lines from the same conversation (`conversationRelabelThreshold`).
+    ///    Those were recorded in the same room at the same distance, so
+    ///    they're a closer reference than the enrollment recording.
+    /// 3. a short line ("Haan.") between two lines of the same voice,
+    ///    which is what live inheritance would have done.
+    /// Returns segment ID → profile ID.
+    func conversationRelabels(_ segments: [ConversationSegment]) -> [UUID: UUID] {
+        let segments = segments.sorted { $0.startedAt < $1.startedAt }
+        let minDuration = config.minSegmentDurationForSpeakerChange
+
+        // The conversation's own reference for each voice.
+        var anchors: [UUID: [[Float]]] = [:]
+        for segment in segments {
+            guard let profile = segment.profileID, segment.bestProfileID == profile,
+                  (segment.bestSimilarity ?? 0) >= config.speakerSimilarityThreshold,
+                  segment.duration >= minDuration, let embedding = segment.embedding else { continue }
+            anchors[profile, default: []].append(embedding)
+        }
+        let references = anchors.compactMapValues { embeddings in
+            embeddings.count >= config.conversationMinAnchors ? Self.centroid(of: embeddings) : nil
+        }
+
+        var labels = segments.map(\.profileID)
+        var relabels: [UUID: UUID] = [:]
+        for (index, segment) in segments.enumerated() where labels[index] == nil {
+            guard segment.duration >= minDuration, let embedding = segment.embedding else { continue }
+            if let profile = candidate(bestMatch(embedding)).profileID {
+                labels[index] = profile
+                relabels[segment.id] = profile
+                continue
+            }
+            let scores = references.map { (profile: $0.key, similarity: SpeakerEmbedder.cosine(embedding, $0.value)) }
+                .sorted { $0.similarity > $1.similarity }
+            guard let best = scores.first, best.similarity >= config.conversationRelabelThreshold,
+                  scores.dropFirst().allSatisfy({ best.similarity - $0.similarity >= config.conversationRelabelMargin }) else { continue }
+            labels[index] = best.profile
+            relabels[segment.id] = best.profile
+        }
+
+        // Short lines take the voice on both sides of them.
+        for (index, segment) in segments.enumerated() where labels[index] == nil {
+            // Long lines stay put even without an embedding: once a day is
+            // sealed there's no telling why they were left Unknown.
+            guard segment.duration < minDuration,
+                  index > 0, index + 1 < segments.count,
+                  let before = labels[index - 1], labels[index + 1] == before else { continue }
+            relabels[segment.id] = before
+        }
+        return relabels
     }
 
     /// The profile's centroid after adding one more sample: a running

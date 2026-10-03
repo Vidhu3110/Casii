@@ -1,8 +1,8 @@
 import AVFoundation
 import Observation
 
-/// Records a short voice sample for enrollment. Audio stays in memory as
-/// 16 kHz mono samples and is discarded once the profile is built; it is
+/// Records a short voice sample for enrollment or a recognition test. Audio
+/// stays in memory as 16 kHz mono samples and is discarded once used; it is
 /// never written to disk.
 @MainActor
 @Observable
@@ -41,9 +41,11 @@ final class EnrollmentRecorder {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothHFP])
-            try await activate(session)
+            // Same route and processing as live listening. `.measurement`
+            // turns off the gain control and processing that the `.default`
+            // audio it's matched against all day goes through.
+            try CaptureService.configureSession()
+            try await activate(AVAudioSession.sharedInstance())
             try installTap()
             try engine.start()
         } catch {

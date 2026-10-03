@@ -420,13 +420,28 @@ final class RecorderViewModel {
         listeningBeforeEnrollment = false
     }
 
-    func enrollVoice(name: String, isOwner: Bool, samples: [Float]) async throws {
+    /// Returns how many of today's Unknown lines now carry the new voice.
+    @discardableResult
+    func enrollVoice(name: String, isOwner: Bool, samples: [Float]) async throws -> Int {
         guard let engine else {
             profiles.append(SpeakerProfile(id: UUID(), name: name, isOwner: isOwner, sampleCount: 10, createdAt: .now, updatedAt: .now))
-            return
+            return 0
         }
-        try await engine.enrollVoice(name: name, isOwner: isOwner, samples: samples)
+        let relabelled = try await engine.enrollVoice(name: name, isOwner: isOwner, samples: samples)
         profiles = engine.speakerProfiles()
+        return relabelled
+    }
+
+    /// Scores a fresh recording against every enrolled voice.
+    func checkVoice(samples: [Float]) async throws -> SpeakerRegistry.VoiceCheck {
+        guard let engine else {
+            let scores = profiles.enumerated().map { index, profile in
+                SpeakerRegistry.VoiceCheck.Score(id: profile.id, name: profile.displayName, isOwner: profile.isOwner,
+                                                 similarity: index == 0 ? 0.78 : 0.21, windowsMatched: index == 0 ? 3 : 0)
+            }
+            return SpeakerRegistry.VoiceCheck(windows: 3, scores: scores, threshold: STTConfig.current.speakerSimilarityThreshold)
+        }
+        return try await engine.checkVoice(samples: samples)
     }
 
     func renameSpeaker(_ profile: SpeakerProfile, to name: String) {

@@ -44,12 +44,18 @@ nonisolated final class SpeakerEmbedder: @unchecked Sendable {
     }
 
     /// Uncentered PLDA embedding, used to compute the background mean.
+    ///
+    /// Inputs are written through raw pointers: setting ~600k elements one
+    /// `NSNumber` at a time cost far more CPU (and heat) than the models.
     func pldaEmbedding(_ samples: ArraySlice<Float>) throws -> [Float] {
         let count = min(samples.count, Self.windowSamples)
         let waveform = try MLMultiArray(shape: [1, NSNumber(value: Self.windowSamples)], dataType: .float16)
-        let base = samples.startIndex
-        for index in 0..<Self.windowSamples {
-            waveform[index] = NSNumber(value: index < count ? samples[base + index] : 0)
+        waveform.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, strides in
+            let stride = strides[1]
+            let base = samples.startIndex
+            for index in 0..<Self.windowSamples {
+                buffer[index * stride] = index < count ? Float16(samples[base + index]) : 0
+            }
         }
         let features = try preprocessor.prediction(from: MLDictionaryFeatureProvider(dictionary: ["waveforms": waveform]))
         guard let fbank = features.featureValue(for: "preprocessor_output_1")?.multiArrayValue else {
@@ -59,9 +65,11 @@ nonisolated final class SpeakerEmbedder: @unchecked Sendable {
         // One mask (the first of 64 slots) covering the segment's frames.
         let masks = try MLMultiArray(shape: [1, 64, NSNumber(value: Self.maskFrames)], dataType: .float16)
         let activeFrames = min(Self.maskFrames, Int(Double(count) / Double(Self.windowSamples) * Double(Self.maskFrames)))
-        for slot in 0..<64 {
-            for frame in 0..<Self.maskFrames {
-                masks[[0, NSNumber(value: slot), NSNumber(value: frame)]] = NSNumber(value: slot == 0 && frame < activeFrames ? 1 : 0)
+        masks.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, strides in
+            for slot in 0..<64 {
+                for frame in 0..<Self.maskFrames {
+                    buffer[slot * strides[1] + frame * strides[2]] = slot == 0 && frame < activeFrames ? 1 : 0
+                }
             }
         }
         let embedded = try embedder.prediction(from: MLDictionaryFeatureProvider(dictionary: [
@@ -72,11 +80,13 @@ nonisolated final class SpeakerEmbedder: @unchecked Sendable {
             throw SpeakerEmbedderError.unexpectedOutput
         }
 
+        let first = (0..<Self.rawDimension).map { raw[[0, 0, NSNumber(value: $0)]].floatValue }
         let pldaInput = try MLMultiArray(shape: [1, 64, NSNumber(value: Self.rawDimension)], dataType: .float16)
-        for slot in 0..<64 {
-            for dimension in 0..<Self.rawDimension {
-                let value = slot == 0 ? raw[[0, 0, NSNumber(value: dimension)]].floatValue : 0
-                pldaInput[[0, NSNumber(value: slot), NSNumber(value: dimension)]] = NSNumber(value: value)
+        pldaInput.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, strides in
+            for slot in 0..<64 {
+                for dimension in 0..<Self.rawDimension {
+                    buffer[slot * strides[1] + dimension * strides[2]] = slot == 0 ? Float16(first[dimension]) : 0
+                }
             }
         }
         let projected = try plda.prediction(from: MLDictionaryFeatureProvider(dictionary: ["embeddings": pldaInput]))

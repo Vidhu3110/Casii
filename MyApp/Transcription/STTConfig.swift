@@ -63,7 +63,11 @@ nonisolated struct STTConfig: Sendable {
     /// glossary. Kept here to document the decision.
     var conditionOnPreviousText = false
     var suppressBlank = true
-    var temperatureFallbackCount = 5
+    /// Each fallback decodes the whole 30 s window again at a higher
+    /// temperature. With 5, a low-confidence window could be decoded up to
+    /// 6 times (heat), and high-temperature output is what the
+    /// hallucination filter tends to drop anyway.
+    var temperatureFallbackCount = 2
     var temperatureIncrementOnFallback: Float = 0.2
     var compressionRatioThreshold: Float = 2.4
     var logProbThreshold: Float = -1.0
@@ -141,6 +145,18 @@ nonisolated struct STTConfig: Sendable {
     /// one or two lines is noisy: on the test recording the guest's remaining
     /// line scored 0.61 against a 2-line profile (best other voice 0.30).
     var speakerRelabelThreshold: Float = 0.70
+    /// Second pass over an ended conversation: an Unknown line is given to
+    /// a voice when it's this similar to that voice's lines from the same
+    /// conversation (same room, same distance from the phone), and clearly
+    /// closer to them than to anyone else's. Derived from the measured
+    /// ranges above rather than tuned: against the mean of 2–3 same-person
+    /// lines, pairwise 0.45 becomes ≈ 0.57, while other people's ≤ 0.28
+    /// stays ≤ ≈ 0.35. Check Diagnostics → Voices on real days.
+    var conversationRelabelThreshold: Float = 0.55
+    var conversationRelabelMargin: Float = 0.15
+    /// Confidently matched lines a voice needs in the conversation before
+    /// the second pass compares Unknown lines against them.
+    var conversationMinAnchors = 2
     /// Voice enrollment: how long to record, and the window each embedding
     /// is taken over.
     var enrollmentDuration: TimeInterval = 30

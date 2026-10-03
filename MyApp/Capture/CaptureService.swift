@@ -49,10 +49,16 @@ nonisolated final class CaptureService: @unchecked Sendable {
         observeNotifications()
     }
 
+    /// The session setup for listening. Voice enrollment uses it too, so a
+    /// voice is learned through the same microphone route and processing
+    /// (mode `.default`, with its gain control) it will later be matched on.
+    static func configureSession() throws {
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers])
+    }
+
     func start() async throws {
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers])
+            try Self.configureSession()
             try await activateSession()
             try installTapAndStart()
             isRunning = true

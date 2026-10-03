@@ -190,12 +190,21 @@ final class AppEngine {
         speakerRegistry.profiles()
     }
 
-    func enrollVoice(name: String, isOwner: Bool, samples: [Float]) async throws {
+    /// Returns how many of today's Unknown lines now match the new voice.
+    func enrollVoice(name: String, isOwner: Bool, samples: [Float]) async throws -> Int {
         let registry = speakerRegistry
-        try await Task.detached(priority: .userInitiated) {
-            _ = try registry.enroll(name: name, isOwner: isOwner, samples: samples)
+        let enrollment = try await Task.detached(priority: .userInitiated) {
+            try registry.enroll(name: name, isOwner: isOwner, samples: samples)
         }.value
         onDataChanged?()
+        return enrollment.relabelled
+    }
+
+    func checkVoice(samples: [Float]) async throws -> SpeakerRegistry.VoiceCheck {
+        let registry = speakerRegistry
+        return try await Task.detached(priority: .userInitiated) {
+            try registry.check(samples: samples)
+        }.value
     }
 
     func renameSpeaker(_ id: UUID, to name: String) {

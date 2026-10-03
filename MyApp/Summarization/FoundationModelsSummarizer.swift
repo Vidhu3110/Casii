@@ -64,30 +64,39 @@ nonisolated final class FoundationModelsSummarizer: Summarizer {
         let window = Self.clipped(transcript.text)
         guard !window.isEmpty else { return [] }
 
-        let today = saidAt.formatted(.iso8601.year().month().day())
         let weekday = saidAt.formatted(.dateTime.weekday(.wide))
-        let time = saidAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+        let time = saidAt.formatted(.dateTime.hour().minute())
         let session = LanguageModelSession(instructions: """
-        \(Self.languageNote) You find promises the phone's owner made to do something themselves \
-        ("I'll", "main kar dunga", "bhej dungi"). When lines carry speaker names, only lines \
-        starting with "You:" count; promises by anyone else are not the owner's. Ignore facts, \
-        plans of other people, and requests the owner did not accept. Return an empty list if unsure.
+        \(Self.languageNote) You turn what the phone's owner said into reminders. Include every \
+        separate thing they said they will do or attend: promises ("I'll send it", "kal bhej dunga"), \
+        plans ("I will sleep by 11", "gym jaunga"), appointments and events ("I have a meeting at 12 \
+        tomorrow", "kal doctor ke paas jaana hai"), deadlines, and things to remember ("remind me to \
+        pay the bill"). A sentence with two things gives two reminders. Lines starting "You:" are the \
+        owner; "Unknown:" lines may be the owner whose voice wasn't recognized, so include their \
+        first-person plans. Lines starting with any other name are that person: skip their plans, but \
+        keep something they asked the owner to do if the owner agreed. Skip things already done, \
+        general facts, opinions and maybes. Return an empty list if nothing fits.
+
+        Example. "You: Kal subah 7 baje gym jaunga, and I have a dentist appointment on Friday at 4." \
+        gives "Go to the gym" (day "tomorrow", time "7 am") and "Dentist appointment" (day "friday", \
+        time "4").
         """)
         let response = try await respond {
             try await session.respond(
-                to: "It was \(weekday) \(today) at \(time) when this was said:\n\n\(window)",
+                to: "This was said on \(weekday) at \(time):\n\n\(window)",
                 generating: CommitmentExtractionOutput.self,
                 options: Self.faithful
             )
         }
+        var seen = Set<String>()
         return response.content.commitments.compactMap { extracted in
-            let text = extracted.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return nil }
+            let text = extracted.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            guard !text.isEmpty, seen.insert(text.lowercased()).inserted else { return nil }
             return Commitment(
                 id: UUID(),
                 transcriptId: transcript.id,
-                text: text,
-                dueAt: Self.dueDate(day: extracted.dueDate, time: extracted.dueTime),
+                text: Self.capitalizedFirst(text),
+                dueAt: DueDateResolver.resolve(day: extracted.day, time: extracted.time, context: text, saidAt: saidAt),
                 status: .suggested
             )
         }
@@ -136,19 +145,7 @@ nonisolated final class FoundationModelsSummarizer: Summarizer {
         return trimmed.count > maxInputCharacters ? String(trimmed.suffix(maxInputCharacters)) : trimmed
     }
 
-    /// Defaults to 9:00 when only a day was given, so reminders don't fire at midnight.
-    static func dueDate(day: String?, time: String?) -> Date? {
-        guard let day else { return nil }
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        var components = DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 9, minute: 0)
-        if let time {
-            let clock = time.split(separator: ":").compactMap { Int($0) }
-            if clock.count == 2, (0..<24).contains(clock[0]), (0..<60).contains(clock[1]) {
-                components.hour = clock[0]
-                components.minute = clock[1]
-            }
-        }
-        return Calendar.current.date(from: components)
+    private static func capitalizedFirst(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
     }
 }

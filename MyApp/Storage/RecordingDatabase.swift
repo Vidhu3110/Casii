@@ -733,6 +733,32 @@ nonisolated final class RecordingDatabase: @unchecked Sendable {
         )
     }
 
+    /// A conversation's segments in time order, with their embeddings.
+    func fetchSpeakerSegments(conversationID: UUID) throws -> [StoredSpeakerSegment] {
+        let columns = Self.segmentColumns.split(separator: ",").map { "s." + $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
+        return try query(
+            """
+            SELECT \(columns) FROM speaker_segment s JOIN transcript t ON s.transcript_id = t.id
+            WHERE t.conversation_id = ? ORDER BY s.started_at ASC
+            """,
+            bind: { bindText($0, 1, conversationID.uuidString) },
+            map: mapSegment
+        )
+    }
+
+    /// One day's segments without their embeddings, for Diagnostics.
+    func fetchSpeakerSegments(on day: Date) throws -> [StoredSpeakerSegment] {
+        let (start, end) = Self.dayBounds(day)
+        return try query(
+            "SELECT id, transcript_id, chunk_id, started_at, duration, profile_id, best_profile_id, best_similarity, NULL FROM speaker_segment WHERE started_at >= ? AND started_at < ?",
+            bind: { stmt in
+                sqlite3_bind_double(stmt, 1, start.timeIntervalSince1970)
+                sqlite3_bind_double(stmt, 2, end.timeIntervalSince1970)
+            },
+            map: mapSegment
+        )
+    }
+
     /// Who each referenced segment belongs to, for rendering names.
     func fetchSpeakerRefs(segmentIDs: Set<UUID>) throws -> [UUID: SpeakerRef] {
         guard !segmentIDs.isEmpty else { return [:] }
