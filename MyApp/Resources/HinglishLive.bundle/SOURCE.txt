@@ -1,0 +1,3 @@
+Oriserve/Whisper-Hindi2Hinglish-Swift (Apache-2.0), whisper-base fine-tuned on noisy Indian-accented speech.
+Converted to Core ML with argmaxinc/whisperkittools. generation_config.json lacked alignment_heads; whisper-base's
+values were added for conversion (only used for word timestamps, which the app doesn't use).

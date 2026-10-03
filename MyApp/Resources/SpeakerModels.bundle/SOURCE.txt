@@ -1,0 +1,1 @@
+argmaxinc/speakerkit-coreml (pyannote segmenter v3, embedder v3, PLDA v4), used by SpeakerKit for on-device diarization.
