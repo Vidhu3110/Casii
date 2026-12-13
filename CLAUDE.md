@@ -18,7 +18,7 @@ xcodebuild -project "AllDayRecorder.xcodeproj" -scheme MyApp \
 - The only SPM dependency is WhisperKit (argmaxinc). Code that uses it is wrapped in `#if canImport(WhisperKit)`, and without it the app falls back to Apple's `SpeechTranscriber` (`TranscriberProvider`).
 - The `MyApp/` folder is a file-system-synchronized group, so new `.swift` files are picked up without editing `project.pbxproj`.
 - Build settings: `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and approachable concurrency are on. Types are MainActor unless marked otherwise, so any engine, pipeline, or storage type used off the main thread is declared `nonisolated` (often `@unchecked Sendable` with an `NSLock`). Follow this pattern for new non-UI types.
-- `.gitignore` lists `project.pbxproj` and `xcshareddata`, but both are tracked. Commit changes to them with `git add -f`.
+- `.gitignore` only excludes per-user and build output (`xcuserdata/`, `DerivedData/`, `build/`, `.build/`, `.swiftpm/`, `.DS_Store`). `project.pbxproj`, the shared `MyApp` scheme and `Package.resolved` are tracked normally.
 - Several features behave differently on the Simulator: there is no Secure Enclave (Vault uses a software key), no real microphone, and FoundationModels may be unavailable. Real-device testing matters for capture, Vault, and background tasks.
 
 ## Architecture
@@ -30,12 +30,12 @@ xcodebuild -project "AllDayRecorder.xcodeproj" -scheme MyApp \
 ### Data flow
 
 1. **Capture** (`Capture/`): `CaptureService` runs AVAudioEngine with background audio and feeds `EnergyVAD`. `ChunkWriter` writes 16 kHz mono speech into `.m4a` chunks, closing each one on silence or at max length (thresholds are in `STTConfig`). A chunk row moves `recording` → `pending`, or to `gated` (audio deleted) when there's too little voiced audio.
-2. **LivePipeline** (`Pipeline/LivePipeline.swift`, an actor): `kick()` drains the queue. The stages are transcribe pending chunks → assign a conversation (a gap of more than 4 min starts a new one) → speaker attribution → commitment extraction → live note → summaries of closed conversations. **All stage state lives in SQLite**, so a crash or kill resumes on the next `kick()`. `PowerGuard` pauses heavy work in Low Power Mode or when the phone is hot unless it's charging. Foundation Models is rate-limited in the background, so the pipeline backs off (`llmBlockedUntil`), and commitments run before summaries.
+2. **LivePipeline** (`Pipeline/LivePipeline.swift`, an actor): `kick()` drains the queue. The stages are transcribe pending chunks → assign a conversation (a gap of more than 4 min starts a new one) → speaker attribution → commitment extraction → live note → summaries of closed conversations. **All stage state lives in SQLite**, so a crash or kill resumes on the next `kick()`. `PowerGuard` pauses heavy work when the phone is hot (thermal state serious or worse), even while charging, and in Low Power Mode until the phone is charging; the optional live note also waits for a nominal thermal state. Foundation Models is rate-limited in the background, so the pipeline backs off (`llmBlockedUntil`), and commitments run before summaries.
 3. **NightlyJob** (BGProcessingTask `com.alldayrecorder.nightly`, while charging) drains the queue, re-transcribes the last 7 finished days with the accurate model, builds daily summaries, runs `SealJob`, then has `RetentionManager` delete old audio. The same pass minus re-transcription runs on app open (`runForegroundCatchUp`), because iOS may never run the BG task.
 
 ### Transcription
 
-- `Transcriber` protocol with `WhisperKitTranscriber` as the primary implementation. Model choices are in `STTConfig`/`STTModelChoice`: **Hinglish Swift** (whisper-base fine-tune, bundled in `Resources/HinglishLive.bundle`), **Hinglish Prime** (large-v3-turbo fine-tune, about 889 MB, downloaded over Wi-Fi at launch and preferred once ready), and **localFolder** (a model dropped into `Documents/LocalModels/<quality>/` via Finder file sharing). The model can be switched at runtime from Diagnostics for A/B comparison.
+- `Transcriber` protocol with `WhisperKitTranscriber` as the primary implementation. Model choices are in `STTConfig`/`STTModelChoice`: **Hinglish Swift** (whisper-base fine-tune, bundled in `Resources/HinglishLive.bundle`), **Hinglish Prime** (Oriserve's Whisper large-v3 fine-tune, not turbo: 32 decoder layers; a 4-bit palettized Core ML build of about 889 MB from `nitinh/whisperkit-hinglish-coreml`, downloaded over unmetered Wi-Fi at launch and preferred once ready; code comments in `STTConfig` and `WhisperKitTranscriber` that call it large-v3-turbo with a 4-layer decoder are out of date), and **localFolder** (a model dropped into `Documents/LocalModels/<quality>/` via Finder file sharing). The model can be switched at runtime from Diagnostics for A/B comparison.
 - `STTFilters` / `TranscriptCleaner` drop hallucinations such as low logprob, high no-speech probability, and blocklisted strings like "[Music]". Per-chunk stats (no transcript text) are stored for `DiagnosticsView`.
 - `HinglishNormalizer` canonicalizes romanized spellings ("kyaa" → "kya") so search and keyword matching work.
 
@@ -55,4 +55,4 @@ xcodebuild -project "AllDayRecorder.xcodeproj" -scheme MyApp \
 
 ## Bundled models
 
-`Resources/*.bundle/SOURCE.txt` records where each Core ML model came from: Oriserve Whisper-Hindi2Hinglish-Swift converted with `whisperkittools`, and argmaxinc `speakerkit-coreml` pyannote models. These are large binary files, so don't regenerate or edit them by hand.
+`Resources/*.bundle/SOURCE.txt` records where each Core ML model came from: Oriserve Whisper-Hindi2Hinglish-Swift converted with `whisperkittools`, and argmaxinc `speakerkit-coreml` pyannote models. These are large binary files, so don't regenerate or edit them by hand. Their licenses and required attributions are in `THIRD_PARTY_NOTICES.md`; update it if a bundled model changes.
