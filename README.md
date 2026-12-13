@@ -157,7 +157,7 @@ Notifications show the commitment text unless *Private notifications* is on. iOS
 | Speaker segmenter | Bundled, **not used by the current code** | [pyannote/segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) | ≈ 1.7 MB (W8A16), bundled | argmaxinc/speakerkit-coreml `speaker_segmenter/pyannote-v3` | CC BY 4.0 (Argmax); upstream: MIT |
 | Apple Foundation Models | Conversation notes, daily summaries, commitment extraction | Apple's on-device language model | Part of iOS | System framework | Apple SDK terms |
 
-`Resources/*.bundle/SOURCE.txt` records where each bundle came from. `SpeakerModels.bundle/background_mean.json` is this project's own centering vector for the PLDA space.
+`Resources/*.bundle/SOURCE.txt` records where each bundle came from. `SpeakerModels.bundle/background_mean.json` is this project's own centering vector for the PLDA space. License texts and attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Tech stack
 
@@ -232,6 +232,7 @@ MyApp/
 ├── Assets.xcassets
 └── Info.plist               Background modes (audio, processing), BG task ID, file sharing
 CLAUDE.md                    Architecture notes for AI-assisted development
+THIRD_PARTY_NOTICES.md       Licenses and attributions for the bundled models and dependencies
 ```
 
 ## Status and limitations
@@ -245,7 +246,7 @@ CLAUDE.md                    Architecture notes for AI-assisted development
 
 ## Acknowledgements and third-party licenses
 
-This project stands on the work of others. The bundled and downloaded models keep their own licenses, and none of them is covered by this repository's terms.
+This project stands on the work of others. The bundled and downloaded models keep their own licenses, and none of them is covered by this repository's terms. **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** has the full license texts, attributions and change notes that redistribution requires.
 
 - **[Oriserve](https://huggingface.co/Oriserve)**: Whisper-Hindi2Hinglish-Swift and Whisper-Hindi2Hinglish-Prime, both [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
   - *Changes to Swift:* converted to Core ML with whisperkittools. Because Oriserve's `generation_config.json` has no `alignment_heads`, whisper-base's values were added for the conversion; they are used only for word timestamps, which the app doesn't use.
@@ -260,4 +261,4 @@ This project stands on the work of others. The bundled and downloaded models kee
 
 ## License
 
-The app's source code doesn't have a license yet, so all rights are reserved by default. The third-party models and packages above remain under their own licenses.
+The app's source code doesn't have a license yet, so all rights are reserved by default. The third-party models and packages above remain under their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
